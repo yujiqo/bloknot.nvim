@@ -350,7 +350,7 @@ function M.insert()
 	if mode:match("[vV\22]") then
 		local region = vim.fn.getregionpos(vim.fn.getpos("v"), vim.fn.getpos("."), { type = mode })
 		local first, last = unpack(region[1])
-		vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+		vim.cmd("normal! \27")
 		if #region > 1 or first[3] == 0 then
 			vim.notify("bloknot: select text on one line", vim.log.levels.WARN)
 			return

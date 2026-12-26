@@ -20,6 +20,14 @@ M.config = {
 		rename = "<leader>nm",
 		delete = "<leader>nx",
 		pin = "<leader>np",
+		bold = "<leader>mb",
+		italic = "<leader>mi",
+		strikethrough = "<leader>ms",
+		code = "<leader>mc",
+		checkbox = "<leader>mx",
+		continue = "<CR>",
+		open_below = "o",
+		open_above = "O",
 	},
 }
 
@@ -32,6 +40,18 @@ local note_keymaps = {
 	rename = "n",
 	delete = "n",
 	pin = "n",
+}
+
+-- These keys work in all markdown files. "continue" is Enter in insert mode.
+local markdown_keymaps = {
+	bold = { "n", "x" },
+	italic = { "n", "x" },
+	strikethrough = { "n", "x" },
+	code = { "n", "x" },
+	checkbox = { "n", "x" },
+	continue = "i",
+	open_below = "n",
+	open_above = "n",
 }
 
 local commands = {
@@ -82,6 +102,18 @@ local commands = {
 	pin = function()
 		require("bloknot.actions").pin()
 	end,
+	checkbox = function()
+		require("bloknot.edit").checkbox()
+	end,
+	continue = function()
+		require("bloknot.edit").continue()
+	end,
+	open_below = function()
+		require("bloknot.edit").open("o")
+	end,
+	open_above = function()
+		require("bloknot.edit").open("O")
+	end,
 	toggle = function()
 		require("bloknot.render").toggle()
 	end,
@@ -92,6 +124,12 @@ local commands = {
 		require("bloknot.sync").status()
 	end,
 }
+
+for _, style in ipairs({ "bold", "italic", "strikethrough", "code" }) do
+	commands[style] = function()
+		require("bloknot.edit").format(style)
+	end
+end
 
 local function run(opts)
 	local name, rest = opts.args:match("^(%S+)%s*(.-)%s*$")
@@ -124,7 +162,8 @@ local function map(command, buffer)
 	if lhs then
 		local rhs = "<cmd>Bloknot " .. command .. "<cr>"
 		local opts = { desc = "bloknot: " .. command, buffer = buffer }
-		vim.keymap.set(note_keymaps[command] or "n", lhs, rhs, opts)
+		local mode = note_keymaps[command] or markdown_keymaps[command] or "n"
+		vim.keymap.set(mode, lhs, rhs, opts)
 	end
 end
 
@@ -141,7 +180,7 @@ function M.setup(opts)
 	})
 
 	for command in pairs(M.config.keymaps or {}) do
-		if not note_keymaps[command] then
+		if not note_keymaps[command] and not markdown_keymaps[command] then
 			map(command)
 		end
 	end
@@ -153,6 +192,17 @@ function M.setup(opts)
 		callback = function(args)
 			if vim.fs.relpath(M.config.root, vim.api.nvim_buf_get_name(args.buf)) then
 				for command in pairs(note_keymaps) do
+					map(command, args.buf)
+				end
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("FileType", {
+		group = group,
+		pattern = "markdown",
+		callback = function(args)
+			if vim.bo[args.buf].buftype == "" then
+				for command in pairs(markdown_keymaps) do
 					map(command, args.buf)
 				end
 			end

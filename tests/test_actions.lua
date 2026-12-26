@@ -202,6 +202,7 @@ T["pin puts notes at the top of the list"] = function()
 	eq(pins.read(), { ["older.md"] = true })
 	vim.cmd("Bloknot pin")
 	eq(pins.read(), {})
+	vim.uv.fs_utime(root .. "/older.md", 1000, 1000)
 	eq(notes.sorted("edited")[1].path, "new.md")
 end
 
