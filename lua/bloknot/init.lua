@@ -16,11 +16,22 @@ M.config = {
 		backlinks = "<leader>nb",
 		follow = "<CR>",
 		back = "<BS>",
+		rename = "<leader>nm",
+		delete = "<leader>nx",
+		pin = "<leader>np",
 	},
 }
 
 -- These keys only work in notes. "link" also works on selected text.
-local note_keymaps = { link = { "n", "x" }, backlinks = "n", follow = "n", back = "n" }
+local note_keymaps = {
+	link = { "n", "x" },
+	backlinks = "n",
+	follow = "n",
+	back = "n",
+	rename = "n",
+	delete = "n",
+	pin = "n",
+}
 
 local commands = {
 	new = function(title)
@@ -60,6 +71,15 @@ local commands = {
 	end,
 	back = function()
 		require("bloknot.links").back()
+	end,
+	rename = function(title)
+		require("bloknot.actions").rename(title)
+	end,
+	delete = function()
+		require("bloknot.actions").delete()
+	end,
+	pin = function()
+		require("bloknot.actions").pin()
 	end,
 	sync = function()
 		require("bloknot.sync").sync({ manual = true })

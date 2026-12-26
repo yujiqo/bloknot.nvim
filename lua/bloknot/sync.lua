@@ -1,5 +1,6 @@
 local bloknot = require("bloknot")
 local git = require("bloknot.git")
+local notes = require("bloknot.notes")
 
 local M = {}
 
@@ -106,14 +107,9 @@ end
 
 -- The first of these paths that is open with unsaved changes.
 local function find_unsaved(paths)
-	for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
-		if vim.bo[buffer].modified and vim.bo[buffer].buftype == "" then
-			local path = vim.fs.relpath(bloknot.config.root, vim.api.nvim_buf_get_name(buffer))
-			if path and vim.list_contains(paths, path) then
-				return path
-			end
-		end
-	end
+	return vim.iter(paths):find(function(path)
+		return notes.is_unsaved(notes.full_path(path))
+	end)
 end
 
 local function pull_and_push(branch)
@@ -136,7 +132,7 @@ local function pull_and_push(branch)
 			end
 			copies = vim.tbl_extend("force", copies, merge(ref))
 			vim.list_extend(received, incoming)
-			vim.cmd.checktime()
+			notes.reload()
 		end
 
 		if must("rev-list", "--count", ref .. "..HEAD") == "0\n" then
@@ -299,7 +295,7 @@ function M.status()
 	if last_error then
 		table.insert(lines, "last error: " .. last_error)
 	end
-	for _, path in ipairs(require("bloknot.notes").paths()) do
+	for _, path in ipairs(notes.paths()) do
 		if path:match("%.conflict%-%d%d%d%d%-%d%d%-%d%d%-%d+%.md$") then
 			table.insert(lines, "conflict copy: " .. path)
 		end

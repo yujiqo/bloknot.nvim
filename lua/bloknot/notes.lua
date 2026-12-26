@@ -1,5 +1,6 @@
 local bloknot = require("bloknot")
 local git = require("bloknot.git")
+local pins = require("bloknot.pins")
 
 local M = {}
 
@@ -27,6 +28,36 @@ function M.record_visit(file)
 	vim.fn.writefile({ vim.json.encode(visits) }, visits_file)
 end
 
+function M.read(file)
+	local handle = io.open(file, "rb")
+	if handle then
+		local text = handle:read("*a")
+		handle:close()
+		return text
+	end
+end
+
+function M.write(file, text)
+	local handle = assert(io.open(file, "wb"))
+	assert(handle:write(text))
+	assert(handle:close())
+end
+
+-- Name of the current buffer if it is in the notes folder.
+function M.current()
+	local file = vim.api.nvim_buf_get_name(0)
+	if vim.bo.buftype == "" and vim.fs.relpath(bloknot.config.root, file) then
+		return file
+	end
+	vim.notify("bloknot: this file is not in the notes folder", vim.log.levels.WARN)
+end
+
+function M.is_unsaved(file)
+	return vim.iter(vim.api.nvim_list_bufs()):any(function(buffer)
+		return vim.bo[buffer].modified and vim.api.nvim_buf_get_name(buffer) == file
+	end)
+end
+
 -- Paths of all notes, relative to the root. Hidden files and folders are skipped.
 function M.paths()
 	local paths = {}
@@ -45,7 +76,7 @@ function M.paths()
 	return paths
 end
 
--- The heading on the first line of text, or the file name.
+-- The heading on the first line of text and its line number, or the file name.
 function M.title(path)
 	local title = vim.fs.basename(path):gsub("%.md$", "")
 	local file = io.open(M.full_path(path))
@@ -53,21 +84,26 @@ function M.title(path)
 		return title
 	end
 	local number, in_frontmatter = 0, false
+	local heading_line
 	for line in file:lines() do
 		number = number + 1
 		line = vim.trim(line)
 		if line == "---" and (number == 1 or in_frontmatter) then
 			in_frontmatter = not in_frontmatter
 		elseif line ~= "" and not in_frontmatter then
-			title = line:match("^#%s+(.+)$") or title
+			local heading = line:match("^#%s+(.+)$")
+			if heading then
+				title, heading_line = heading, number
+			end
 			break
 		end
 	end
 	file:close()
-	return title
+	return title, heading_line
 end
 
--- Notes as { path, time }, newest first. Order is "edited", "created" or "visited".
+-- Notes as { path, time, pinned }, newest first. Order is "edited", "created" or
+-- "visited". Pinned notes are at the top of "edited".
 function M.sorted(order)
 	local visits = order == "visited" and read_visits() or {}
 	local dates = order ~= "visited" and git.dates(bloknot.config.root) or {}
@@ -85,21 +121,35 @@ function M.sorted(order)
 		return not changed[path] and date.edited or stat.mtime.sec
 	end
 
+	local pinned = pins.read()
 	local notes = {}
 	for _, path in ipairs(M.paths()) do
 		local stat = vim.uv.fs_stat(M.full_path(path))
 		local time = stat and note_time(path, stat)
 		if time then
-			table.insert(notes, { path = path, time = time })
+			table.insert(notes, { path = path, time = time, pinned = pinned[path] })
 		end
 	end
 	table.sort(notes, function(a, b)
+		if order == "edited" and a.pinned ~= b.pinned then
+			return a.pinned == true
+		end
 		if a.time ~= b.time then
 			return a.time > b.time
 		end
 		return a.path < b.path
 	end)
 	return notes
+end
+
+-- Loads open notes again if their files changed.
+function M.reload()
+	-- Without a buffer number, Neovim waits until the current mapping ends.
+	for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].buftype == "" then
+			vim.cmd("silent checktime " .. buffer)
+		end
+	end
 end
 
 -- Takes an absolute path.

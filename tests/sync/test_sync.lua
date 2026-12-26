@@ -189,6 +189,23 @@ T["handles a note renamed differently on two machines"] = function()
 	is_clean(here)
 end
 
+T["joins pins from two machines"] = function()
+	local pins = require("bloknot.pins")
+	bloknot.setup({ root = here, auto_sync = false })
+	pins.toggle("b.md")
+	bloknot.setup({ root = there, auto_sync = false })
+	pins.toggle("a.md")
+	sync_at(there)
+	sync_at(here)
+	sync_at(there)
+	for _, root in ipairs({ here, there }) do
+		bloknot.setup({ root = root, auto_sync = false })
+		eq(pins.read(), { ["a.md"] = true, ["b.md"] = true })
+		eq(vim.fn.globpath(root, ".bloknot/*conflict*", false, true), {})
+		is_clean(root)
+	end
+end
+
 T["reloads open notes"] = function()
 	share("a.md", "old")
 	vim.cmd.edit(vim.fn.fnameescape(here .. "/a.md"))

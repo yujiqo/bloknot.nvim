@@ -4,7 +4,8 @@ local notes = require("bloknot.notes")
 local M = {}
 
 local function label(note)
-	return os.date("%Y-%m-%d", note.time) .. "  " .. notes.title(note.path)
+	local pin = note.pinned and "* " or "  "
+	return pin .. os.date("%Y-%m-%d", note.time) .. "  " .. notes.title(note.path)
 end
 
 -- Opens the chosen note, or passes its path to on_pick.

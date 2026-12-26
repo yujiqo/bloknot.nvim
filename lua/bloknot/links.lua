@@ -20,16 +20,21 @@ local function each_node(text, on_node)
 	end)
 end
 
+-- Text of a child node, and its first and last byte counted like in string.sub.
 local function child_text(node, type, text)
 	for child in node:iter_children() do
 		if child:type() == type then
-			return vim.treesitter.get_node_text(child, text)
+			local _, _, first, _, _, last = child:range(true)
+			return vim.treesitter.get_node_text(child, text), { first + 1, last }
 		end
 	end
 end
 
--- All links in the text as { target, wiki, range = { row, col, end_row, end_col } }.
--- Links inside code are not included.
+-- All links in the text, without links inside code. Each one has:
+--   target and target_bytes: the address, and where it is in the text
+--   label and label_bytes: the shown text, only for [label](target)
+--   wiki: true for [[target]]
+--   range: { row, col, end_row, end_col }
 function M.parse(text)
 	local links, references, definitions = {}, {}, {}
 	local lines = vim.split(text, "\n")
@@ -38,18 +43,25 @@ function M.parse(text)
 		local type = node:type()
 		local range = { node:range() }
 		if type == "inline_link" or type == "image" then
-			local target = child_text(node, "link_destination", text)
+			local target, target_bytes = child_text(node, "link_destination", text)
+			local label, label_bytes = child_text(node, "link_text", text)
 			if target then
-				target = target:match("^<(.*)>$") or target
-				table.insert(links, { target = target, range = range })
+				table.insert(links, {
+					target = target:match("^<(.*)>$") or target,
+					target_bytes = target_bytes,
+					label = label,
+					label_bytes = label_bytes,
+					range = range,
+				})
 			end
 		elseif type == "uri_autolink" then
 			table.insert(links, { target = node_text:sub(2, -2), range = range })
 		elseif type == "link_reference_definition" then
 			local label = child_text(node, "link_label", text)
-			local target = child_text(node, "link_destination", text)
+			local target, target_bytes = child_text(node, "link_destination", text)
 			if label and target then
-				definitions[label:lower()] = target:match("^<(.*)>$") or target
+				target = target:match("^<(.*)>$") or target
+				definitions[label:lower()] = { target = target, target_bytes = target_bytes }
 			end
 		elseif type == "full_reference_link" then
 			local label = child_text(node, "link_label", text)
@@ -58,10 +70,14 @@ function M.parse(text)
 			local row, col, end_row, end_col = unpack(range)
 			local is_wiki = lines[row + 1]:sub(col, col) == "["
 				and lines[end_row + 1]:sub(end_col + 1, end_col + 1) == "]"
-			local label = child_text(node, "link_text", text) or ""
+			local label, label_bytes = child_text(node, "link_text", text)
+			label = label or ""
 			if type == "shortcut_link" and is_wiki then
 				range = { row, col - 1, end_row, end_col + 1 }
-				table.insert(links, { target = label, wiki = true, range = range })
+				table.insert(
+					links,
+					{ target = label, target_bytes = label_bytes, wiki = true, range = range }
+				)
 			else
 				table.insert(references, { label = "[" .. label:lower() .. "]", range = range })
 			end
@@ -69,9 +85,9 @@ function M.parse(text)
 	end)
 
 	for _, reference in ipairs(references) do
-		local target = definitions[reference.label]
-		if target then
-			table.insert(links, { target = target, range = reference.range })
+		local definition = definitions[reference.label]
+		if definition then
+			table.insert(links, vim.tbl_extend("error", { range = reference.range }, definition))
 		end
 	end
 	return links
@@ -220,39 +236,45 @@ function M.back()
 	end
 end
 
--- Name of the current buffer if it is in the notes folder.
-local function current_note()
-	local file = vim.api.nvim_buf_get_name(0)
-	if vim.bo.buftype == "" and vim.fs.relpath(bloknot.config.root, file) then
-		return file
+-- Notes with links to a file, as { path, file, text, links }.
+function M.links_to(target)
+	local sources = {}
+	local paths = notes.paths()
+	for _, path in ipairs(paths) do
+		local file = notes.full_path(path)
+		local text = notes.read(file) or ""
+		-- Parsing is slow, so notes that can't have links are skipped.
+		if text:find("](", 1, true) or text:find("[[", 1, true) or text:find("]:", 1, true) then
+			local found = vim.tbl_filter(function(link)
+				return M.resolve(link, file, paths).path == target
+			end, M.parse(text))
+			if #found > 0 then
+				table.insert(sources, { path = path, file = file, text = text, links = found })
+			end
+		end
 	end
-	vim.notify("bloknot: this file is not in the notes folder", vim.log.levels.WARN)
+	return sources
 end
 
 function M.backlinks()
-	local target = current_note()
+	local target = notes.current()
 	if not target then
 		return
 	end
 	local found = {}
-	local paths = notes.paths()
-	for _, path in ipairs(paths) do
-		local full = notes.full_path(path)
-		local lines = vim.fn.readfile(full)
-		local text = table.concat(lines, "\n")
-		-- Parsing is slow, so notes that can't have links are skipped.
-		local may_link = text:find("](", 1, true)
-			or text:find("[[", 1, true)
-			or text:find("]:", 1, true)
-		if may_link and full ~= target then
+	for _, source in ipairs(M.links_to(target)) do
+		if source.file ~= target then
+			local lines = vim.split(source.text, "\r?\n")
 			local seen = {}
-			for _, link in ipairs(M.parse(text)) do
+			for _, link in ipairs(source.links) do
 				local row, col = unpack(link.range)
-				if not seen[row] and M.resolve(link, full, paths).path == target then
+				if not seen[row] then
 					seen[row] = true
-					local match =
-						{ path = path, line = row + 1, col = col + 1, text = lines[row + 1] }
-					table.insert(found, match)
+					local text = lines[row + 1]
+					table.insert(
+						found,
+						{ path = source.path, line = row + 1, col = col + 1, text = text }
+					)
 				end
 			end
 		end
@@ -280,10 +302,46 @@ function M.relative(from, to)
 	)
 end
 
+local function escape_label(title)
+	return (title:gsub("[%[%]\\]", "\\%0"))
+end
+
+local function wiki_name(link, file)
+	local new_path = vim.fs.relpath(bloknot.config.root, file)
+	local name = vim.fs.basename(file):gsub("%.md$", "")
+	local same_name = vim.iter(notes.paths()):any(function(path)
+		local other = vim.fs.basename(path):gsub("%.md$", "")
+		return path ~= new_path and vim.fn.tolower(other) == vim.fn.tolower(name)
+	end)
+	if same_name or link.target:match("^[^#|]*/") then
+		return (new_path:gsub("%.md$", ""))
+	end
+	return name
+end
+
+-- Edits that point a link to a note's new file and title. Call it before the file
+-- is renamed.
+function M.retarget(link, from, new_file, old_title, new_title)
+	if link.target:match("^#") then
+		return {}
+	end
+	local first, last = unpack(link.target_bytes)
+	if link.wiki then
+		local rest = link.target:match("[#|].*$") or ""
+		return { { first, last, wiki_name(link, new_file) .. rest } }
+	end
+	local rest = link.target:match("#.*$") or ""
+	local edits = { { first, last, M.relative(from, new_file) .. rest } }
+	if link.label == old_title or link.label == escape_label(old_title) then
+		table.insert(edits, { link.label_bytes[1], link.label_bytes[2], escape_label(new_title) })
+	end
+	return edits
+end
+
 -- Asks for a note and adds a link to it after the cursor. In visual mode the
 -- selected text becomes the link text.
 function M.insert()
-	local from = current_note()
+	local from = notes.current()
 	if not from then
 		return
 	end
@@ -305,7 +363,7 @@ function M.insert()
 		vim.api.nvim_set_current_win(window)
 		local target = "](" .. M.relative(from, notes.full_path(path)) .. ")"
 		if not selection then
-			local title = notes.title(path):gsub("[%[%]\\]", "\\%0")
+			local title = escape_label(notes.title(path))
 			vim.api.nvim_put({ "[" .. title .. target }, "c", true, true)
 			return
 		end

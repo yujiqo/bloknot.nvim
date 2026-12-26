@@ -152,7 +152,7 @@ end
 T["list without fzf-lua"] = function()
 	write("a.md", { "# Title [12]" }, os.time({ year = 2026, month = 1, day = 2 }))
 	vim.ui.select = function(items, opts, callback)
-		eq(opts.format_item(items[1]), "2026-01-02  Title [12]  a.md")
+		eq(opts.format_item(items[1]), "  2026-01-02  Title [12]  a.md")
 		callback(items[1])
 	end
 	vim.cmd("Bloknot list")
@@ -183,7 +183,7 @@ T["reports bad input"] = function()
 end
 
 T["completes commands"] = function()
-	eq(vim.fn.getcompletion("Bloknot r", "cmdline"), { "random" })
+	eq(vim.fn.getcompletion("Bloknot ran", "cmdline"), { "random" })
 	eq(vim.fn.getcompletion("Bloknot list ", "cmdline"), { "created", "edited", "visited" })
 	eq(vim.fn.getcompletion("Bloknot new li", "cmdline"), {})
 end
