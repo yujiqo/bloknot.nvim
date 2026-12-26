@@ -12,6 +12,7 @@ M.config = {
 		today = "<leader>nt",
 		yesterday = "<leader>ny",
 		random = "<leader>nr",
+		toggle = "<leader>no",
 		link = "<leader>nk",
 		backlinks = "<leader>nb",
 		follow = "<CR>",
@@ -80,6 +81,9 @@ local commands = {
 	end,
 	pin = function()
 		require("bloknot.actions").pin()
+	end,
+	toggle = function()
+		require("bloknot.render").toggle()
 	end,
 	sync = function()
 		require("bloknot.sync").sync({ manual = true })
@@ -164,6 +168,7 @@ function M.setup(opts)
 		end,
 	})
 
+	require("bloknot.render").start()
 	if M.config.auto_sync then
 		require("bloknot.sync").start()
 	end
