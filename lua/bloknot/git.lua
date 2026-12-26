@@ -1,10 +1,47 @@
 local M = {}
 
-local function git(root, args)
-	local command = vim.list_extend({ "git", "-C", root }, args)
-	local ok, job = pcall(vim.system, command, { text = true })
+local function start(root, args, on_exit)
+	local env = vim.fn.environ()
+	-- Git sets these when it opens Neovim as its editor. They would make the
+	-- command use that repo instead of the notes.
+	for _, name in ipairs({ "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX" }) do
+		env[name] = nil
+	end
+	env.GIT_TERMINAL_PROMPT = "0"
+	env.GIT_OPTIONAL_LOCKS = "0"
+	return vim.system(vim.list_extend({ "git", "--literal-pathspecs", "-C", root }, args), {
+		text = true,
+		clear_env = true,
+		env = env,
+		timeout = 5 * 60 * 1000,
+		-- Without a terminal, ssh fails instead of asking for a password on top
+		-- of Neovim.
+		detach = true,
+	}, on_exit)
+end
+
+-- Runs git without blocking Neovim. Only works inside a coroutine.
+function M.run(root, args)
+	local thread = coroutine.running()
+	start(
+		root,
+		args,
+		vim.schedule_wrap(function(result)
+			coroutine.resume(thread, result)
+		end)
+	)
+	return coroutine.yield()
+end
+
+-- Blocks until git exits. Returns its output, or "" if it failed.
+function M.output(root, args)
+	local ok, job = pcall(start, root, args)
 	local result = ok and job:wait()
 	return result and result.code == 0 and result.stdout or ""
+end
+
+function M.split(output)
+	return vim.split(output, "\0", { plain = true, trimempty = true })
 end
 
 -- Reads the output of the command in M.dates, which has the newest commit first.
@@ -73,7 +110,7 @@ function M.parse_log(log)
 end
 
 function M.dates(root)
-	return M.parse_log(git(root, {
+	return M.parse_log(M.output(root, {
 		"-c",
 		"diff.renames=true",
 		"log",
@@ -87,9 +124,9 @@ end
 
 -- Set of tracked files that differ from the last commit.
 function M.changed(root)
-	local out = git(root, { "diff", "HEAD", "--name-only", "-z", "--relative" })
+	local out = M.output(root, { "diff", "HEAD", "--name-only", "-z", "--relative" })
 	local changed = {}
-	for _, path in ipairs(vim.split(out, "\0", { plain = true, trimempty = true })) do
+	for _, path in ipairs(M.split(out)) do
 		changed[path] = true
 	end
 	return changed

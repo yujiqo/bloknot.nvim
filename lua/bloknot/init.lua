@@ -2,6 +2,7 @@ local M = {}
 
 M.config = {
 	root = "~/Notes",
+	auto_sync = true,
 	keymaps = {
 		new = "<leader>nn",
 		list = "<leader>nl",
@@ -40,6 +41,12 @@ local commands = {
 	end,
 	random = function()
 		require("bloknot.notes").random()
+	end,
+	sync = function()
+		require("bloknot.sync").sync({ manual = true })
+	end,
+	status = function()
+		require("bloknot.sync").status()
 	end,
 }
 
@@ -97,6 +104,10 @@ function M.setup(opts)
 			end
 		end,
 	})
+
+	if M.config.auto_sync then
+		require("bloknot.sync").start()
+	end
 end
 
 return M

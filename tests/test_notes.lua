@@ -33,7 +33,7 @@ local T = MiniTest.new_set({
 			vim.notify = function(message)
 				table.insert(messages, message)
 			end
-			bloknot.setup({ root = root })
+			bloknot.setup({ root = root, auto_sync = false })
 		end,
 		post_case = function()
 			vim.cmd("silent! %bwipeout!")
