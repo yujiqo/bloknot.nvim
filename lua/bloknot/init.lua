@@ -1,0 +1,102 @@
+local M = {}
+
+M.config = {
+	root = "~/Notes",
+	keymaps = {
+		new = "<leader>nn",
+		list = "<leader>nl",
+		["list created"] = "<leader>nc",
+		["list visited"] = "<leader>nv",
+		search = "<leader>ns",
+		today = "<leader>nt",
+		yesterday = "<leader>ny",
+		random = "<leader>nr",
+	},
+}
+
+local commands = {
+	new = function(title)
+		if title ~= "" then
+			require("bloknot.notes").new(title)
+			return
+		end
+		vim.ui.input({ prompt = "Note title: " }, function(input)
+			if input and vim.trim(input) ~= "" then
+				require("bloknot.notes").new(input)
+			end
+		end)
+	end,
+	list = function(order)
+		require("bloknot.picker").list(order ~= "" and order or "edited")
+	end,
+	search = function()
+		require("bloknot.picker").search()
+	end,
+	today = function()
+		require("bloknot.notes").daily(0)
+	end,
+	yesterday = function()
+		require("bloknot.notes").daily(-1)
+	end,
+	random = function()
+		require("bloknot.notes").random()
+	end,
+}
+
+local function run(opts)
+	local name, rest = opts.args:match("^(%S+)%s*(.-)%s*$")
+	if not commands[name] then
+		vim.notify("bloknot: unknown command: " .. name, vim.log.levels.ERROR)
+		return
+	end
+	if vim.fn.isdirectory(M.config.root) == 0 then
+		vim.notify("bloknot: notes folder not found: " .. M.config.root, vim.log.levels.ERROR)
+		return
+	end
+	commands[name](rest)
+end
+
+local function complete(lead, line)
+	local candidates = {}
+	if line:match("^%s*%S+%s+%S*$") then
+		candidates = vim.tbl_keys(commands)
+	elseif line:match("^%s*%S+%s+list%s+%S*$") then
+		candidates = { "edited", "created", "visited" }
+	end
+	table.sort(candidates)
+	return vim.tbl_filter(function(candidate)
+		return vim.startswith(candidate, lead)
+	end, candidates)
+end
+
+function M.setup(opts)
+	M.config = vim.tbl_deep_extend("force", M.config, opts or {})
+	local root = vim.fs.normalize(M.config.root)
+	-- Buffer names have symlinks resolved, so the root must too.
+	M.config.root = vim.uv.fs_realpath(root) or root
+
+	vim.api.nvim_create_user_command("Bloknot", run, {
+		nargs = "+",
+		complete = complete,
+		desc = "bloknot: note commands",
+	})
+
+	for command, lhs in pairs(M.config.keymaps or {}) do
+		if lhs then
+			local rhs = "<cmd>Bloknot " .. command .. "<cr>"
+			vim.keymap.set("n", lhs, rhs, { desc = "bloknot: " .. command })
+		end
+	end
+
+	vim.api.nvim_create_autocmd({ "BufWinEnter", "BufWritePost" }, {
+		group = vim.api.nvim_create_augroup("bloknot", { clear = true }),
+		pattern = "*.md",
+		callback = function(args)
+			if vim.bo[args.buf].buftype == "" then
+				require("bloknot.notes").record_visit(vim.api.nvim_buf_get_name(args.buf))
+			end
+		end,
+	})
+end
+
+return M
