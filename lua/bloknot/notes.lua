@@ -102,8 +102,16 @@ function M.sorted(order)
 	return notes
 end
 
+-- Takes an absolute path.
+function M.edit(file)
+	-- Opening the current note again fails if it has unsaved changes.
+	if vim.api.nvim_buf_get_name(0) ~= file then
+		vim.cmd.edit({ args = { file }, magic = { file = false } })
+	end
+end
+
 function M.open(path)
-	vim.cmd.edit({ args = { M.full_path(path) }, magic = { file = false } })
+	M.edit(M.full_path(path))
 end
 
 local function open_or_create(path, title)

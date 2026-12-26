@@ -12,8 +12,15 @@ M.config = {
 		today = "<leader>nt",
 		yesterday = "<leader>ny",
 		random = "<leader>nr",
+		link = "<leader>nk",
+		backlinks = "<leader>nb",
+		follow = "<CR>",
+		back = "<BS>",
 	},
 }
+
+-- These keys only work in notes. "link" also works on selected text.
+local note_keymaps = { link = { "n", "x" }, backlinks = "n", follow = "n", back = "n" }
 
 local commands = {
 	new = function(title)
@@ -41,6 +48,18 @@ local commands = {
 	end,
 	random = function()
 		require("bloknot.notes").random()
+	end,
+	link = function()
+		require("bloknot.links").insert()
+	end,
+	backlinks = function()
+		require("bloknot.links").backlinks()
+	end,
+	follow = function()
+		require("bloknot.links").follow()
+	end,
+	back = function()
+		require("bloknot.links").back()
 	end,
 	sync = function()
 		require("bloknot.sync").sync({ manual = true })
@@ -76,6 +95,15 @@ local function complete(lead, line)
 	end, candidates)
 end
 
+local function map(command, buffer)
+	local lhs = M.config.keymaps and M.config.keymaps[command]
+	if lhs then
+		local rhs = "<cmd>Bloknot " .. command .. "<cr>"
+		local opts = { desc = "bloknot: " .. command, buffer = buffer }
+		vim.keymap.set(note_keymaps[command] or "n", lhs, rhs, opts)
+	end
+end
+
 function M.setup(opts)
 	M.config = vim.tbl_deep_extend("force", M.config, opts or {})
 	local root = vim.fs.normalize(M.config.root)
@@ -88,15 +116,26 @@ function M.setup(opts)
 		desc = "bloknot: note commands",
 	})
 
-	for command, lhs in pairs(M.config.keymaps or {}) do
-		if lhs then
-			local rhs = "<cmd>Bloknot " .. command .. "<cr>"
-			vim.keymap.set("n", lhs, rhs, { desc = "bloknot: " .. command })
+	for command in pairs(M.config.keymaps or {}) do
+		if not note_keymaps[command] then
+			map(command)
 		end
 	end
 
+	local group = vim.api.nvim_create_augroup("bloknot", { clear = true })
+	vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+		group = group,
+		pattern = "*.md",
+		callback = function(args)
+			if vim.fs.relpath(M.config.root, vim.api.nvim_buf_get_name(args.buf)) then
+				for command in pairs(note_keymaps) do
+					map(command, args.buf)
+				end
+			end
+		end,
+	})
 	vim.api.nvim_create_autocmd({ "BufWinEnter", "BufWritePost" }, {
-		group = vim.api.nvim_create_augroup("bloknot", { clear = true }),
+		group = group,
 		pattern = "*.md",
 		callback = function(args)
 			if vim.bo[args.buf].buftype == "" then
