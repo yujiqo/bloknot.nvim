@@ -280,6 +280,48 @@ T["commits and pushes on exit"] = function()
 	eq(read(there, "exit.md"), "bye")
 end
 
+-- Starts Neovim with a UI in this folder and returns its channel.
+local function open_at(folder)
+	local script = base .. "/open.lua"
+	vim.fn.writefile({
+		("vim.cmd.cd(%q)"):format(folder),
+		('require("bloknot").setup({ root = %q })'):format(here),
+	}, script)
+	local command = { vim.v.progpath, "--embed", "--noplugin", "-i", "NONE" }
+	vim.list_extend(command, { "-u", "tests/init.lua", "-c", "luafile " .. script })
+	local channel = vim.fn.jobstart(command, { rpc = true })
+	MiniTest.finally(function()
+		vim.fn.jobstop(channel)
+	end)
+	vim.rpcrequest(channel, "nvim_ui_attach", 80, 24, {})
+	return channel
+end
+
+local function wait_for_commit()
+	return vim.wait(5000, function()
+		-- Unlike git status, this never locks the index that the sync needs.
+		return git(here, "ls-tree", "--name-only", "HEAD", "a.md") == "a.md"
+	end, 50)
+end
+
+T["syncs on start in the notes folder"] = function()
+	write(here, "a.md", "x")
+	open_at(here)
+	eq(wait_for_commit(), true)
+end
+
+T["waits for the first note in other folders"] = function()
+	write(here, "a.md", "x")
+	local channel = open_at(base)
+	vim.wait(1000)
+	eq(git(here, "status", "--porcelain"), "?? a.md")
+	vim.rpcrequest(channel, "nvim_exec_autocmds", "FocusGained", {})
+	vim.wait(1000)
+	eq(git(here, "status", "--porcelain"), "?? a.md")
+	vim.rpcrequest(channel, "nvim_cmd", { cmd = "edit", args = { here .. "/a.md" } }, {})
+	eq(wait_for_commit(), true)
+end
+
 T["dates come from commits"] = function()
 	share("a.md", "one")
 	vim.uv.fs_utime(here .. "/a.md", 1000, 1000)

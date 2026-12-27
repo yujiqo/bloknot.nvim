@@ -113,7 +113,7 @@ in tmux, images need `set -g allow-passthrough on`. images from the web are down
 
 if the notes folder is a git repo, the plugin commits all changes in it, pulls and pushes by itself. it uses the current branch and the remote named `origin`. to turn this off, set `auto_sync = false`. then only `:Bloknot sync` does it.
 
-it syncs when Neovim starts, 30 seconds after you save a file in the notes folder, and when you come back to Neovim after 5 minutes without a sync. in tmux, the last one needs `set -g focus-events on`. when you quit, it commits and pushes the changes that are still waiting.
+it syncs when you start Neovim in the notes folder or open the first note, 30 seconds after you save a file in the notes folder, and when you come back to a note or the notes folder after 5 minutes without a sync. in tmux, the last one needs `set -g focus-events on`. when you quit, it commits and pushes the changes that are still waiting.
 
 if a note changed on two machines and git can't join the changes, your version stays in the note. the other version is saved next to it, like `idea.conflict-2026-01-31-120000.md`. copy what you need from it and delete it. if a note was deleted on one machine and edited on the other, it stays.
 

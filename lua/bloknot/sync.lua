@@ -303,6 +303,12 @@ function M.status()
 	vim.notify(table.concat(lines, "\n"))
 end
 
+local function in_notes()
+	local root = bloknot.config.root
+	return vim.fs.relpath(root, vim.fn.getcwd()) ~= nil
+		or vim.fs.relpath(root, vim.api.nvim_buf_get_name(0)) ~= nil
+end
+
 function M.start()
 	local group = vim.api.nvim_create_augroup("bloknot_sync", { clear = true })
 
@@ -320,7 +326,7 @@ function M.start()
 	vim.api.nvim_create_autocmd("FocusGained", {
 		group = group,
 		callback = function()
-			if os.time() - last_start >= FOCUS_DELAY then
+			if os.time() - last_start >= FOCUS_DELAY and in_notes() then
 				M.sync()
 			end
 		end,
@@ -340,11 +346,12 @@ function M.start()
 		end,
 	})
 
-	vim.api.nvim_create_autocmd("UIEnter", {
+	vim.api.nvim_create_autocmd({ "UIEnter", "BufWinEnter" }, {
 		group = group,
-		once = true,
 		callback = function()
-			M.sync()
+			if last_start == 0 and #vim.api.nvim_list_uis() > 0 and in_notes() then
+				M.sync()
+			end
 		end,
 	})
 end
