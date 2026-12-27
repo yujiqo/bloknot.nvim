@@ -7,8 +7,8 @@ if [ ! -d deps/mini.test ]; then
 		https://github.com/nvim-mini/mini.test deps/mini.test
 fi
 
-XDG_STATE_HOME=$(mktemp -d)
-export XDG_STATE_HOME
-trap 'rm -rf "$XDG_STATE_HOME"' EXIT
+temporary=$(mktemp -d)
+export XDG_STATE_HOME="$temporary/state" XDG_CACHE_HOME="$temporary/cache"
+trap 'rm -rf "$temporary"' EXIT
 
 nvim --headless --noplugin -i NONE -u tests/init.lua -c "lua MiniTest.run()"

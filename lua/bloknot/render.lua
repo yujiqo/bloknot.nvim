@@ -1,5 +1,7 @@
 -- Neovim itself hides the marks of bold, italic, code and links when 'conceallevel'
 -- is 2. This adds the rest. Insert and visual mode show the markdown code.
+local images = require("bloknot.images")
+
 local M = {}
 
 local namespace = vim.api.nvim_create_namespace("bloknot_render")
@@ -39,6 +41,7 @@ local INLINES = vim.treesitter.query.parse(
 	(full_reference_link (link_text) @link)
 	(collapsed_reference_link (link_text) @link)
 	(image (image_description) @link)
+	(image) @image
 	(uri_autolink) @link
 	(code_span) @code
 	(shortcut_link) @shortcut
@@ -165,6 +168,26 @@ local function render_shortcut(page, node)
 	end
 end
 
+local function find_image(page, node)
+	local target, label
+	for child in node:iter_children() do
+		if child:type() == "link_destination" then
+			target = vim.treesitter.get_node_text(child, page.buffer)
+		elseif child:type() == "image_description" then
+			label = vim.treesitter.get_node_text(child, page.buffer)
+		end
+	end
+	if target then
+		local row = node:end_()
+		table.insert(page.images, {
+			row = row,
+			indent = #page.lines[row + 1]:match("^%s*"),
+			target = target:match("^<(.*)>$") or target,
+			label = label or "",
+		})
+	end
+end
+
 local function render_inline(page, root)
 	if #page.tables > 0 or next(page.rules) then
 		local query = vim.treesitter.query.get("markdown_inline", "highlights")
@@ -185,6 +208,8 @@ local function render_inline(page, root)
 		local name = INLINES.captures[id]
 		if name == "shortcut" then
 			render_shortcut(page, node)
+		elseif name == "image" then
+			find_image(page, node)
 		elseif name == "escape" then
 			local row, col = node:range()
 			conceal(page, row, col, col + 1, "")
@@ -653,6 +678,10 @@ local function render(buffer)
 	vim.api.nvim_buf_clear_namespace(buffer, namespace, 0, -1)
 	wide_tables[buffer] = {}
 	if not is_rendered(buffer) then
+		-- Images also stay in insert mode, so the text doesn't jump.
+		if not enabled then
+			images.draw(buffer, 0, {})
+		end
 		return
 	end
 	local width, window = get_text_width(buffer)
@@ -670,6 +699,7 @@ local function render(buffer)
 		quotes = {},
 		rules = {},
 		tables = {},
+		images = {},
 	}
 	for _, line in ipairs(page.lines) do
 		local label = line:match("^%s*%[([^%]]+)%]:")
@@ -696,6 +726,19 @@ local function render(buffer)
 	end
 	wide_tables[buffer] = page.wide_tables
 	wide_tables[buffer].cursor_row = page.cursor_row
+
+	-- An image below a table row would split the table.
+	local shown = vim.tbl_filter(function(image)
+		return not vim.iter(page.tables):any(function(node)
+			local first, _, last = node:range()
+			return first <= image.row and image.row < last
+		end)
+	end, page.images)
+	images.draw(buffer, width, shown, function()
+		if vim.api.nvim_buf_is_loaded(buffer) then
+			render(buffer)
+		end
+	end)
 end
 
 local function set_window_options(window, rendered)
@@ -799,7 +842,14 @@ function M.start()
 		end
 	end
 	set_highlights()
-	vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = set_highlights })
+	vim.api.nvim_create_autocmd("ColorScheme", {
+		group = group,
+		callback = function()
+			set_highlights()
+			images.set_highlights()
+		end,
+	})
+	vim.api.nvim_create_autocmd("VimLeavePre", { group = group, callback = images.delete_all })
 
 	vim.api.nvim_create_autocmd({ "FileType", "BufWinEnter" }, {
 		group = group,
