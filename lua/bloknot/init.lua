@@ -28,6 +28,13 @@ M.config = {
 		continue = "<CR>",
 		open_below = "o",
 		open_above = "O",
+		table = "<leader>mt",
+		align = "<leader>ma",
+		column_left = "<leader>mh",
+		column_right = "<leader>ml",
+		delete_column = "<leader>md",
+		next_cell = "<Tab>",
+		previous_cell = "<S-Tab>",
 	},
 }
 
@@ -52,6 +59,13 @@ local markdown_keymaps = {
 	continue = "i",
 	open_below = "n",
 	open_above = "n",
+	table = "n",
+	align = "n",
+	column_left = "n",
+	column_right = "n",
+	delete_column = "n",
+	next_cell = "i",
+	previous_cell = "i",
 }
 
 local commands = {
@@ -113,6 +127,27 @@ local commands = {
 	end,
 	open_above = function()
 		require("bloknot.edit").open("O")
+	end,
+	table = function()
+		require("bloknot.tables").new()
+	end,
+	align = function()
+		require("bloknot.tables").align()
+	end,
+	column_left = function()
+		require("bloknot.tables").add_column(0)
+	end,
+	column_right = function()
+		require("bloknot.tables").add_column(1)
+	end,
+	delete_column = function()
+		require("bloknot.tables").delete_column()
+	end,
+	next_cell = function()
+		require("bloknot.tables").move(1)
+	end,
+	previous_cell = function()
+		require("bloknot.tables").move(-1)
 	end,
 	toggle = function()
 		require("bloknot.render").toggle()

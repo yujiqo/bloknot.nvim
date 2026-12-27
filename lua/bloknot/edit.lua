@@ -17,7 +17,7 @@ end
 
 -- Splits "> - [ ] text" into the prefix "> ", the marker "- ", the box "[ ] " and
 -- the text. Parts that are missing are "".
-local function read_item(line)
+function M.read_item(line)
 	local prefix = line:match("^[%s>]*")
 	local rest = line:sub(#prefix + 1)
 	local marker = rest:match("^[-*+]%s+") or rest:match("^%d+[.)]%s+") or ""
@@ -84,14 +84,14 @@ local function find_block(row, col, pattern)
 	return node
 end
 
-local function is_in_code(row, col)
+function M.is_in_code(row, col)
 	return find_block(row, col, "code_block$") ~= nil or find_block(row, col, "metadata$") ~= nil
 end
 
 -- Leaves out list markers, heading signs and spaces around the text.
 local function trim(region)
 	local line = get_line(region.row)
-	local item = read_item(line)
+	local item = M.read_item(line)
 	local text_start = #item.prefix + #item.marker + #item.box + #item.text:match("^#*%s*")
 	local col = math.max(region.col, text_start)
 	local text = line:sub(col + 1, region.end_col)
@@ -195,7 +195,7 @@ end
 
 -- Puts ``` lines around some lines, or removes them if the lines are in a code block.
 local function toggle_code_block(first, last)
-	local col = #read_item(get_line(first)).prefix
+	local col = #M.read_item(get_line(first)).prefix
 	local block = find_block(first, col, "^fenced_code_block$")
 	if block then
 		local open = block:start()
@@ -216,7 +216,7 @@ local function toggle_code_block(first, last)
 	local fence = "```"
 	for _, line in ipairs(vim.api.nvim_buf_get_lines(0, first, last + 1, false)) do
 		if line:find("%S") then
-			prefix = prefix or read_item(line).prefix
+			prefix = prefix or M.read_item(line).prefix
 			while not vim.startswith(line, prefix) do
 				prefix = prefix:sub(1, -2)
 			end
@@ -312,7 +312,7 @@ function M.checkbox()
 	local lines, has_box, has_open = {}, false, false
 	local selection, select_again = take_selection()
 	for _, region in ipairs(selection or { { row = row } }) do
-		local item = read_item(get_line(region.row))
+		local item = M.read_item(get_line(region.row))
 		if item.marker .. item.text ~= "" and not item.text:match("^#+%s") then
 			table.insert(lines, { row = region.row, item = item })
 			has_box = has_box or item.box ~= ""
@@ -342,7 +342,7 @@ local function each_numbered(row, step, prefix, on_item)
 		if not line then
 			return
 		end
-		local item = read_item(line)
+		local item = M.read_item(line)
 		local number = item.marker:match("^%d+")
 		if item.prefix == prefix and number then
 			if on_item(row, number) == false then
@@ -387,19 +387,22 @@ local function new_marker(row, item, is_above)
 end
 
 -- Enter in insert mode: starts the next item of a list or the next line of a quote.
--- On an empty item it ends the list.
+-- On an empty item it ends the list. In a table it goes to the next row.
 function M.continue()
+	if vim.fn.pumvisible() == 0 and require("bloknot.tables").enter() then
+		return
+	end
 	local position = vim.api.nvim_win_get_cursor(0)
 	local row, col = position[1] - 1, position[2]
 	local line = get_line(row)
-	local item = read_item(line)
+	local item = M.read_item(line)
 	local start = #item.prefix + #item.marker + #item.box
 	local is_quote = item.prefix:find(">", 1, true) ~= nil
 	if
 		(item.marker == "" and not is_quote)
 		or col < start
 		or vim.fn.pumvisible() == 1
-		or is_in_code(row, col)
+		or M.is_in_code(row, col)
 	then
 		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "ni", false)
 		return
@@ -418,13 +421,16 @@ function M.continue()
 	vim.api.nvim_win_set_cursor(0, { row + 2, #beginning })
 end
 
--- "o" and "O": open a line below or above. In a list it's a new item, in a quote the
+-- "o" and "O": open a line below or above. In a table it's a new row, in a list it's a new item, in a quote the
 -- next line of the quote.
 function M.open(key)
+	if require("bloknot.tables").open(key == "O") then
+		return
+	end
 	local row = vim.api.nvim_win_get_cursor(0)[1] - 1
-	local item = read_item(get_line(row))
+	local item = M.read_item(get_line(row))
 	local is_quote = item.prefix:find(">", 1, true) ~= nil
-	if (item.marker == "" and not is_quote) or is_in_code(row, #item.prefix) then
+	if (item.marker == "" and not is_quote) or M.is_in_code(row, #item.prefix) then
 		vim.api.nvim_feedkeys(vim.v.count1 .. key, "ni", false)
 		return
 	end
