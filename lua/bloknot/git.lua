@@ -33,10 +33,15 @@ function M.run(root, args)
 	return coroutine.yield()
 end
 
--- Blocks until git exits. Returns its output, or "" if it failed.
-function M.output(root, args)
+-- Blocks until git exits. Returns nil if git is not installed.
+function M.wait(root, args, timeout)
 	local ok, job = pcall(start, root, args)
-	local result = ok and job:wait()
+	return ok and job:wait(timeout) or nil
+end
+
+-- The output of git, or "" if it failed.
+function M.output(root, args)
+	local result = M.wait(root, args)
 	return result and result.code == 0 and result.stdout or ""
 end
 

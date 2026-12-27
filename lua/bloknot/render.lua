@@ -1,5 +1,6 @@
 -- Neovim itself hides the marks of bold, italic, code and links when 'conceallevel'
 -- is 2. This adds the rest. Insert and visual mode show the markdown code.
+local bloknot = require("bloknot")
 local images = require("bloknot.images")
 
 local M = {}
@@ -748,8 +749,10 @@ end
 
 local function set_window_options(window, rendered)
 	local options = vim.wo[window][0]
-	options.number = false
-	options.relativenumber = false
+	if not bloknot.config.line_numbers then
+		options.number = false
+		options.relativenumber = false
+	end
 	options.conceallevel = rendered and 2 or 0
 	options.concealcursor = "nc"
 	-- Wrapped lines of quotes and lists start below the text, not below the mark.
@@ -848,6 +851,7 @@ function M.toggle()
 end
 
 function M.start()
+	enabled = bloknot.config.render
 	local group = vim.api.nvim_create_augroup("bloknot_render", { clear = true })
 
 	local function set_highlights()

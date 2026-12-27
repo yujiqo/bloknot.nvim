@@ -41,27 +41,32 @@ local function warn(message)
 	vim.notify_once("bloknot: " .. message, vim.log.levels.WARN)
 end
 
-local tmux_supports_images
+local tmux_problem
 
-local function is_supported()
-	-- Over SSH the terminal can't read the files.
-	if not vim.o.termguicolors or vim.env.SSH_CONNECTION then
-		return false
+-- Why the terminal can't show images, or nil if it can.
+function M.get_terminal_problem()
+	if vim.env.SSH_CONNECTION then
+		return "over SSH the terminal can't read the files"
+	elseif not vim.o.termguicolors then
+		return "'termguicolors' is off"
 	end
+	local other_terminal = "the terminal must be kitty or Ghostty"
 	if not vim.env.TMUX then
 		local name = (vim.env.TERM or "") .. (vim.env.TERM_PROGRAM or "")
-		return name:find("kitty") ~= nil or name:find("ghostty") ~= nil
+		return not name:find("kitty") and not name:find("ghostty") and other_terminal or nil
 	end
-	if tmux_supports_images == nil then
+	if tmux_problem == nil then
 		local command = { "tmux", "display", "-p", "#{client_termname} #{allow-passthrough}" }
 		local output = vim.system(command, { text = true }):wait(1000).stdout or ""
-		tmux_supports_images = output:find("kitty") ~= nil or output:find("ghostty") ~= nil
-		if tmux_supports_images and output:find(" off") then
-			tmux_supports_images = false
-			warn("tmux needs `set -g allow-passthrough on` to show images")
+		tmux_problem = false
+		if not output:find("kitty") and not output:find("ghostty") then
+			tmux_problem = other_terminal
+		elseif output:find(" off") then
+			tmux_problem = "tmux needs `set -g allow-passthrough on`"
+			warn("images can't be shown: " .. tmux_problem)
 		end
 	end
-	return tmux_supports_images
+	return tmux_problem or nil
 end
 
 local function send(control, data)
@@ -305,7 +310,7 @@ function M.draw(buffer, page, on_ready)
 	end
 	vim.api.nvim_buf_clear_namespace(buffer, namespace, 0, -1)
 	used[buffer] = {}
-	local supported = #page.images > 0 and page.from ~= "" and is_supported()
+	local supported = #page.images > 0 and page.from ~= "" and not M.get_terminal_problem()
 	for _, image in ipairs(page.images) do
 		local result = supported and load(image.target, page.from, on_ready) or {}
 		if result.path and page.width - image.indent > 0 then
@@ -431,10 +436,14 @@ function M.link()
 	end)
 end
 
+function M.get_clipboard_program()
+	return vim.env.WAYLAND_DISPLAY and "wl-paste" or "xclip"
+end
+
 -- The image in the clipboard, or nil and the reason.
 local function read_clipboard()
 	local list, read
-	if vim.env.WAYLAND_DISPLAY then
+	if M.get_clipboard_program() == "wl-paste" then
 		list = { "wl-paste", "--list-types" }
 		read = { "wl-paste", "--no-newline", "--type" }
 	else
@@ -458,7 +467,7 @@ local function notify(message)
 	vim.notify("bloknot: " .. message, vim.log.levels.WARN)
 end
 
--- Saves the image from the clipboard in assets/ and adds it after the cursor.
+-- Saves the image from the clipboard in the assets folder and adds it after the cursor.
 function M.paste()
 	local from = notes.current()
 	if not from then
@@ -498,10 +507,10 @@ function M.paste()
 	end
 
 	-- The name comes from the content, so the same image is stored once.
-	local folder = bloknot.config.root .. "/assets"
-	local path = folder .. "/" .. vim.fn.sha256(image):sub(1, 16) .. ".webp"
+	local name = vim.fn.sha256(image):sub(1, 16) .. ".webp"
+	local path = notes.full_path(notes.new_path("assets", name))
 	if not vim.uv.fs_stat(path) then
-		vim.fn.mkdir(folder, "p")
+		vim.fn.mkdir(vim.fs.dirname(path), "p")
 		local file, message = io.open(path, "wb")
 		if not file then
 			notify("can't save the image: " .. message)

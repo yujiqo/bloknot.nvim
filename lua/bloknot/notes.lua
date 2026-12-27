@@ -58,6 +58,12 @@ function M.is_unsaved(file)
 	end)
 end
 
+-- The path of a new file in one of the folders from the settings.
+function M.new_path(kind, name)
+	local folder = vim.trim(bloknot.config.folders[kind]):gsub("^/+", ""):gsub("/+$", "")
+	return folder == "" and name or folder .. "/" .. name
+end
+
 local function find_files(is_wanted)
 	local paths = {}
 	local entries = vim.fs.dir(bloknot.config.root, {
@@ -211,7 +217,7 @@ function M.new(title)
 		vim.notify("bloknot: the title needs a letter or a number", vim.log.levels.ERROR)
 		return
 	end
-	local path = "notes/" .. slug .. ".md"
+	local path = M.new_path("notes", slug .. ".md")
 	if open_or_create(path, title) then
 		vim.notify("bloknot: opened the existing note " .. path)
 	end
@@ -222,7 +228,7 @@ function M.daily(offset)
 	-- Noon, so a clock change can't move the result to another day.
 	local time = os.time({ year = day.year, month = day.month, day = day.day + offset, hour = 12 })
 	local date = os.date("%Y-%m-%d", time)
-	open_or_create("daily/" .. date .. ".md", date)
+	open_or_create(M.new_path("daily", date .. ".md"), date)
 end
 
 function M.random()

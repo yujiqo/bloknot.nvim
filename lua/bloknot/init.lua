@@ -3,6 +3,14 @@ local M = {}
 M.config = {
 	root = "~/Notes",
 	auto_sync = true,
+	render = true,
+	line_numbers = false,
+	-- Where new files go. "" is the notes folder itself.
+	folders = {
+		notes = "notes",
+		daily = "daily",
+		assets = "assets",
+	},
 	keymaps = {
 		new = "<leader>nn",
 		list = "<leader>nl",
