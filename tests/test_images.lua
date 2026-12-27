@@ -7,6 +7,8 @@ local folder
 local sent = {}
 local real_send = vim.api.nvim_ui_send
 local real_env = {}
+local real_wayland = vim.env.WAYLAND_DISPLAY
+local real_path = vim.env.PATH
 local ENV = { TERM = "xterm-kitty", TMUX = false, SSH_CONNECTION = false }
 
 -- Only the start of a PNG file is needed, because the terminal reads the rest.
@@ -73,6 +75,8 @@ local T = MiniTest.new_set({
 			for name, value in pairs(real_env) do
 				vim.env[name] = value or nil
 			end
+			vim.env.PATH = real_path
+			vim.env.WAYLAND_DISPLAY = real_wayland
 			vim.fn.delete(folder, "rf")
 			vim.o.lines = 24
 		end,
@@ -160,6 +164,86 @@ T["other terminals only show the text"] = function()
 	open("![x](a.png)\n\n![](a.png)")
 	eq(drawn(), { { 0, "" }, { 2, "a.png " } })
 	eq(sent, {})
+end
+
+-- Puts programs into PATH that offer a file as the clipboard.
+local function fake_clipboard(types, file)
+	local bin = folder .. "/bin"
+	vim.fn.mkdir(bin, "p")
+	local script = { "#!/bin/sh" }
+	table.insert(script, 'case "$*" in')
+	table.insert(script, "--list-types) printf '" .. types .. "' ;;")
+	table.insert(script, "*) cat '" .. file .. "' ;;")
+	table.insert(script, "esac")
+	vim.fn.writefile(script, bin .. "/wl-paste")
+	vim.fn.setfperm(bin .. "/wl-paste", "rwxr-xr-x")
+	vim.env.WAYLAND_DISPLAY = "test"
+	vim.env.PATH = bin .. ":" .. real_path
+end
+
+local function assets()
+	return vim.fn.readdir(folder .. "/assets")
+end
+
+T["pastes an image from the clipboard"] = function()
+	if vim.fn.executable("magick") == 0 then
+		MiniTest.skip("no ImageMagick")
+	end
+	local source = folder .. "/source"
+	vim.system({ "magick", "-size", "3000x300", "gradient:red-blue", "png:" .. source }):wait()
+	fake_clipboard("text/html\\nimage/png\\n", source)
+	vim.fn.mkdir(folder .. "/notes")
+	vim.fn.writefile({ "", "end" }, folder .. "/notes/b.md")
+	vim.cmd.edit(folder .. "/notes/b.md")
+	wait()
+	vim.cmd("Bloknot paste")
+	local files = assets()
+	eq(#files, 1)
+	eq(files[1]:match("^%x+%.webp$") ~= nil, true)
+	eq(vim.api.nvim_get_current_line(), "![](../assets/" .. files[1] .. ")")
+	eq(vim.api.nvim_win_get_cursor(0), { 1, 1 })
+	local size = { "magick", "identify", "-format", "%m %wx%h", folder .. "/assets/" .. files[1] }
+	eq(vim.system(size, { text = true }):wait().stdout, "WEBP 2000x200")
+
+	-- The same image again.
+	vim.cmd("2 | normal! $")
+	vim.cmd("Bloknot paste")
+	eq(vim.api.nvim_get_current_line(), "end![](../assets/" .. files[1] .. ")")
+	eq(assets(), files)
+end
+
+T["asks before it adds a big image"] = function()
+	if vim.fn.executable("magick") == 0 then
+		MiniTest.skip("no ImageMagick")
+	end
+	local source = folder .. "/source"
+	-- Random pixels are hard to make small.
+	local noise = { "-size", "2000x1500", "xc:gray", "+noise", "Random", "png:" .. source }
+	vim.system(vim.list_extend({ "magick" }, noise)):wait()
+	fake_clipboard("image/png\\n", source)
+	open("")
+	local question
+	local real_confirm = vim.fn.confirm
+	vim.fn.confirm = function(text)
+		question = text
+		return 2
+	end
+	vim.cmd("Bloknot paste")
+	vim.fn.confirm = real_confirm
+	eq(question:match("The image has [%d.]+ MB") ~= nil, true)
+	eq(vim.fn.isdirectory(folder .. "/assets"), 0)
+	eq(vim.api.nvim_get_current_line(), "")
+end
+
+T["paste changes nothing without an image"] = function()
+	vim.fn.writefile({ "text" }, folder .. "/source")
+	open("text")
+	for _, types in ipairs({ "text/plain\\n", "image/png\\n" }) do
+		fake_clipboard(types, folder .. "/source")
+		vim.cmd("Bloknot paste")
+		eq(vim.api.nvim_get_current_line(), "text")
+		eq(vim.fn.isdirectory(folder .. "/assets"), 0)
+	end
 end
 
 T["converts other formats to PNG"] = function()

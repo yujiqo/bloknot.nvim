@@ -1,5 +1,6 @@
 local bloknot = require("bloknot")
 local links = require("bloknot.links")
+local notes = require("bloknot.notes")
 
 local M = {}
 
@@ -334,6 +335,95 @@ function M.draw(buffer, width, images, on_ready)
 		end
 	end
 	delete_unused()
+end
+
+-- The image in the clipboard, or nil and the reason.
+local function read_clipboard()
+	local list, read
+	if vim.env.WAYLAND_DISPLAY then
+		list = { "wl-paste", "--list-types" }
+		read = { "wl-paste", "--no-newline", "--type" }
+	else
+		list = { "xclip", "-selection", "clipboard", "-o", "-t", "TARGETS" }
+		read = { "xclip", "-selection", "clipboard", "-o", "-t" }
+	end
+	if vim.fn.executable(list[1]) == 0 then
+		return nil, "pasting images needs " .. list[1]
+	end
+	local types = vim.system(list, { text = true }):wait(5000).stdout or ""
+	-- Programs often offer the same image in several formats.
+	local wanted = types:match("image/png") or types:match("image/[%w.+-]+")
+	if not wanted then
+		return nil, "there's no image in the clipboard"
+	end
+	table.insert(read, wanted)
+	return vim.system(read):wait(10000).stdout or ""
+end
+
+local function notify(message)
+	vim.notify("bloknot: " .. message, vim.log.levels.WARN)
+end
+
+-- Saves the image from the clipboard in assets/ and adds it after the cursor.
+function M.paste()
+	local from = notes.current()
+	if not from then
+		return
+	end
+	local data, problem = read_clipboard()
+	if not data then
+		notify(problem)
+		return
+	end
+	local format = read_format(data)
+	if not format then
+		notify("can't read the image in the clipboard")
+		return
+	elseif vim.fn.executable("magick") == 0 then
+		notify("pasting images needs ImageMagick")
+		return
+	end
+
+	-- "-strip" removes data like the place where a photo was taken.
+	local command = { "magick", "-background", "none", format .. ":-[0]", "-auto-orient" }
+	vim.list_extend(command, { "-resize", "2000x>", "-strip", "-quality", "85", "webp:-" })
+	local result = vim.system(command, { stdin = data }):wait(30000)
+	if result.code ~= 0 then
+		notify("can't convert the image: " .. vim.trim(result.stderr or ""))
+		return
+	end
+	local image = result.stdout
+	local megabytes = #image / 1024 / 1024
+	if megabytes > 1 then
+		local question = ("The image has %.1f MB, and git keeps it forever. Add it?"):format(
+			megabytes
+		)
+		if vim.fn.confirm(question, "&Add\n&Cancel", 2) ~= 1 then
+			return
+		end
+	end
+
+	-- The name comes from the content, so the same image is stored once.
+	local folder = bloknot.config.root .. "/assets"
+	local path = folder .. "/" .. vim.fn.sha256(image):sub(1, 16) .. ".webp"
+	if not vim.uv.fs_stat(path) then
+		vim.fn.mkdir(folder, "p")
+		local file, message = io.open(path, "wb")
+		if not file then
+			notify("can't save the image: " .. message)
+			return
+		end
+		file:write(image)
+		file:close()
+	end
+
+	local link = "![](" .. links.relative(from, path) .. ")"
+	vim.api.nvim_put({ link }, "c", true, true)
+	-- The cursor goes to "[", so "a" adds a label.
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	local line = vim.api.nvim_get_current_line()
+	local start = line:sub(1, col + 1):match(".*()!%[%]%(")
+	vim.api.nvim_win_set_cursor(0, { row, start })
 end
 
 function M.set_highlights()

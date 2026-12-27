@@ -20,6 +20,7 @@ M.config = {
 		rename = "<leader>nm",
 		delete = "<leader>nx",
 		pin = "<leader>np",
+		paste = "<leader>mp",
 		bold = "<leader>mb",
 		italic = "<leader>mi",
 		strikethrough = "<leader>ms",
@@ -47,6 +48,7 @@ local note_keymaps = {
 	rename = "n",
 	delete = "n",
 	pin = "n",
+	paste = "n",
 }
 
 -- These keys work in all markdown files. "continue" is Enter in insert mode.
@@ -115,6 +117,9 @@ local commands = {
 	end,
 	pin = function()
 		require("bloknot.actions").pin()
+	end,
+	paste = function()
+		require("bloknot.images").paste()
 	end,
 	checkbox = function()
 		require("bloknot.edit").checkbox()
