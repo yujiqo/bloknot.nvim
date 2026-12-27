@@ -680,7 +680,7 @@ local function render(buffer)
 	if not is_rendered(buffer) then
 		-- Images also stay in insert mode, so the text doesn't jump.
 		if not enabled then
-			images.draw(buffer, 0, {})
+			images.draw(buffer, { images = {} })
 		end
 		return
 	end
@@ -734,7 +734,12 @@ local function render(buffer)
 			return first <= image.row and image.row < last
 		end)
 	end, page.images)
-	images.draw(buffer, width, shown, function()
+	images.draw(buffer, {
+		from = vim.api.nvim_buf_get_name(buffer),
+		width = width,
+		height = math.floor(vim.o.lines * 0.6),
+		images = shown,
+	}, function()
 		if vim.api.nvim_buf_is_loaded(buffer) then
 			render(buffer)
 		end
@@ -825,6 +830,15 @@ local function update_all()
 	for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
 		update(buffer)
 	end
+end
+
+-- Draws the current buffer again soon. Neovim doesn't report changes that are made while
+-- the window of a picker closes.
+function M.refresh()
+	local buffer = vim.api.nvim_get_current_buf()
+	vim.schedule(function()
+		update(buffer)
+	end)
 end
 
 -- Switches all markdown files between the rendered view and the markdown code.

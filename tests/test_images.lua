@@ -212,6 +212,21 @@ T["pastes an image from the clipboard"] = function()
 	eq(assets(), files)
 end
 
+T["a linked image is drawn without a TextChanged event"] = function()
+	write_png("a.png", 100, 100)
+	open("")
+	local real_select = vim.ui.select
+	vim.ui.select = function(items, _, on_choice)
+		on_choice(items[1])
+	end
+	vim.o.eventignore = "TextChanged"
+	vim.cmd("Bloknot asset")
+	wait()
+	vim.o.eventignore = ""
+	vim.ui.select = real_select
+	eq(drawn(), { { 0, 10, 5 } })
+end
+
 T["asks before it adds a big image"] = function()
 	if vim.fn.executable("magick") == 0 then
 		MiniTest.skip("no ImageMagick")
@@ -244,6 +259,46 @@ T["paste changes nothing without an image"] = function()
 		eq(vim.api.nvim_get_current_line(), "text")
 		eq(vim.fn.isdirectory(folder .. "/assets"), 0)
 	end
+end
+
+T["links a file that is already in the notes folder"] = function()
+	write_png("used [1].png", 100, 100)
+	write_png("new.png", 100, 100)
+	vim.fn.writefile({ "x" }, folder .. "/my file.pdf")
+	for index, name in ipairs({ "my file.pdf", "used [1].png", "new.png" }) do
+		vim.uv.fs_utime(folder .. "/" .. name, index * 86400, index * 86400)
+	end
+	vim.fn.writefile({ "# Trip", "", "![a photo](used%20[1].png)" }, folder .. "/trip.md")
+
+	local labels, answer
+	local real_select = vim.ui.select
+	vim.ui.select = function(items, opts, on_choice)
+		labels = vim.tbl_map(opts.format_item, items)
+		on_choice(items[answer])
+	end
+	local function link(number)
+		answer = number
+		vim.cmd("silent! %bwipeout!")
+		open("")
+		vim.cmd("Bloknot asset")
+		return vim.api.nvim_get_current_line()
+	end
+	local results = { link(1), link(2), link(3) }
+	local _, col = unpack(vim.api.nvim_win_get_cursor(0))
+	vim.ui.select = real_select
+
+	eq(
+		vim.tbl_map(function(label)
+			return (label:gsub("^%d+%-%d+%-%d+  ", ""))
+		end, labels),
+		{
+			"not used  new.png",
+			"a photo, in Trip  used [1].png",
+			"not used  my file.pdf",
+		}
+	)
+	eq(results, { "![](new.png)", "![](used%20[1].png)", "[my file.pdf](my%20file.pdf)" })
+	eq(col, #results[3] - 1)
 end
 
 T["converts other formats to PNG"] = function()

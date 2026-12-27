@@ -209,7 +209,7 @@ T["the current note is not offered"] = function()
 	write("a.md", "a")
 	open_at("a.md", "a")
 	press("<Space>nk")
-	eq(messages, { "bloknot: no notes found" })
+	eq(messages, { "bloknot: no files found" })
 end
 
 T["backlinks"] = function()

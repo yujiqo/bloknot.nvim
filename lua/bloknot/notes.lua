@@ -58,8 +58,7 @@ function M.is_unsaved(file)
 	end)
 end
 
--- Paths of all notes, relative to the root. Hidden files and folders are skipped.
-function M.paths()
+local function find_files(is_wanted)
 	local paths = {}
 	local entries = vim.fs.dir(bloknot.config.root, {
 		depth = math.huge,
@@ -69,11 +68,25 @@ function M.paths()
 	})
 	for path, type in entries do
 		local hidden = vim.startswith(vim.fs.basename(path), ".")
-		if type ~= "directory" and not hidden and path:match("%.md$") then
+		if type ~= "directory" and not hidden and is_wanted(path) then
 			table.insert(paths, path)
 		end
 	end
 	return paths
+end
+
+-- Paths of all notes, relative to the root. Hidden files and folders are skipped.
+function M.paths()
+	return find_files(function(path)
+		return path:match("%.md$") ~= nil
+	end)
+end
+
+-- Paths of all other files, like images.
+function M.assets()
+	return find_files(function(path)
+		return not path:match("%.md$")
+	end)
 end
 
 -- The heading on the first line of text and its line number, or the file name.

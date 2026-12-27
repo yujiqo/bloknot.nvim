@@ -1,6 +1,7 @@
 local bloknot = require("bloknot")
 local links = require("bloknot.links")
 local notes = require("bloknot.notes")
+local picker = require("bloknot.picker")
 
 local M = {}
 
@@ -280,11 +281,11 @@ local function delete_unused()
 	end
 end
 
--- The size in characters. Images are never bigger than the text or 60% of the screen.
-local function get_size(image, max_columns)
+-- The size in characters, so that the image fits.
+local function get_size(image, max_columns, max_rows)
 	local cell_width, cell_height = get_cell_size()
 	local ratio = image.width / cell_width / (image.height / cell_height)
-	local max_rows = math.min(math.max(math.floor(vim.o.lines * 0.6), 1), #MARKS)
+	max_rows = math.min(math.max(max_rows, 1), #MARKS)
 	max_columns = math.min(max_columns, #MARKS)
 	local columns = math.min(math.ceil(image.width / cell_width), max_columns)
 	local rows = math.max(math.ceil(columns / ratio), 1)
@@ -295,20 +296,20 @@ local function get_size(image, max_columns)
 	return columns, rows
 end
 
--- Shows images below their lines. Each one is { row, indent, target, label }. Calls
--- on_ready when an image that wasn't ready can be drawn.
-function M.draw(buffer, width, images, on_ready)
+-- Shows images below their lines. Page is { from, width, height, images }: the file with
+-- the links, the space for an image, and the images as { row, indent, target, label }.
+-- Calls on_ready when an image that wasn't ready can be drawn.
+function M.draw(buffer, page, on_ready)
 	if #vim.fn.win_findbuf(buffer) == 0 then
 		return
 	end
 	vim.api.nvim_buf_clear_namespace(buffer, namespace, 0, -1)
 	used[buffer] = {}
-	local from = vim.api.nvim_buf_get_name(buffer)
-	local supported = #images > 0 and from ~= "" and is_supported()
-	for _, image in ipairs(images) do
-		local result = supported and load(image.target, from, on_ready) or {}
-		if result.path and width - image.indent > 0 then
-			local columns, rows = get_size(result, width - image.indent)
+	local supported = #page.images > 0 and page.from ~= "" and is_supported()
+	for _, image in ipairs(page.images) do
+		local result = supported and load(image.target, page.from, on_ready) or {}
+		if result.path and page.width - image.indent > 0 then
+			local columns, rows = get_size(result, page.width - image.indent, page.height)
 			local key, id = send_image(result, columns, rows)
 			used[buffer][key] = true
 			local lines = {}
@@ -335,6 +336,99 @@ function M.draw(buffer, width, images, on_ready)
 		end
 	end
 	delete_unused()
+end
+
+local function is_image(path)
+	local extension = vim.fn.fnamemodify(path, ":e"):lower()
+	local known =
+		{ "png", "jpg", "jpeg", "webp", "gif", "avif", "heic", "bmp", "tif", "tiff", "svg" }
+	return vim.list_contains(known, extension)
+end
+
+-- Adds a link after the cursor. The cursor goes to "[" of an image, so "a" adds a label.
+local function insert_link(from, path)
+	require("bloknot.render").refresh()
+	local target = "](" .. links.relative(from, path) .. ")"
+	if not is_image(path) then
+		local name = links.escape_label(vim.fs.basename(path))
+		vim.api.nvim_put({ "[" .. name .. target }, "c", true, true)
+		return
+	end
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	local line = vim.api.nvim_get_current_line()
+	if col < #line then
+		col = col + vim.str_utf_end(line, col + 1) + 1
+	end
+	vim.api.nvim_buf_set_text(0, row - 1, col, row - 1, col, { "![" .. target })
+	vim.api.nvim_win_set_cursor(0, { row, col + 1 })
+end
+
+-- The first label of each file that notes link to, and the title of that note.
+local function read_uses()
+	local uses = {}
+	for _, path in ipairs(notes.paths()) do
+		local file = notes.full_path(path)
+		local text = notes.read(file) or ""
+		if text:find("](", 1, true) then
+			for _, link in ipairs(links.parse(text)) do
+				local target = not link.wiki and links.resolve(link, file).path
+				if target and target ~= file and not uses[target] then
+					local label = link.label and link.label ~= "" and link.label .. ", " or ""
+					uses[target] = label .. "in " .. notes.title(path)
+				end
+			end
+		end
+	end
+	return uses
+end
+
+local function preview(buffer, window, path)
+	if not vim.api.nvim_buf_is_valid(buffer) or not vim.api.nvim_win_is_valid(window) then
+		return
+	end
+	vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { path })
+	local from = notes.full_path("preview.md")
+	local target = links.relative(from, notes.full_path(path))
+	M.draw(buffer, {
+		from = from,
+		width = vim.api.nvim_win_get_width(window),
+		height = vim.api.nvim_win_get_height(window) - 1,
+		images = is_image(path) and { { row = 0, indent = 0, target = target, label = path } }
+			or {},
+	}, function()
+		preview(buffer, window, path)
+	end)
+end
+
+-- Asks for a file in the notes folder that isn't a note, and adds a link to it.
+function M.link()
+	local from = notes.current()
+	if not from then
+		return
+	end
+	local uses = read_uses()
+	local items = {}
+	for _, path in ipairs(notes.assets()) do
+		local file = notes.full_path(path)
+		local stat = vim.uv.fs_stat(file)
+		if stat then
+			local date = os.date("%Y-%m-%d", stat.mtime.sec)
+			local label = date .. "  " .. (uses[file] or "not used")
+			table.insert(items, { path = path, time = stat.mtime.sec, label = label })
+		end
+	end
+	table.sort(items, function(a, b)
+		if a.time ~= b.time then
+			return a.time > b.time
+		end
+		return a.path < b.path
+	end)
+
+	local window = vim.api.nvim_get_current_win()
+	picker.pick_asset(items, preview, function(path)
+		vim.api.nvim_set_current_win(window)
+		insert_link(from, notes.full_path(path))
+	end)
 end
 
 -- The image in the clipboard, or nil and the reason.
@@ -417,13 +511,7 @@ function M.paste()
 		file:close()
 	end
 
-	local link = "![](" .. links.relative(from, path) .. ")"
-	vim.api.nvim_put({ link }, "c", true, true)
-	-- The cursor goes to "[", so "a" adds a label.
-	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
-	local line = vim.api.nvim_get_current_line()
-	local start = line:sub(1, col + 1):match(".*()!%[%]%(")
-	vim.api.nvim_win_set_cursor(0, { row, start })
+	insert_link(from, path)
 end
 
 function M.set_highlights()

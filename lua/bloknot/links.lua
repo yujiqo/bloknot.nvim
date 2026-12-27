@@ -44,7 +44,8 @@ function M.parse(text)
 		local range = { node:range() }
 		if type == "inline_link" or type == "image" then
 			local target, target_bytes = child_text(node, "link_destination", text)
-			local label, label_bytes = child_text(node, "link_text", text)
+			local label_type = type == "image" and "image_description" or "link_text"
+			local label, label_bytes = child_text(node, label_type, text)
 			if target then
 				table.insert(links, {
 					target = target:match("^<(.*)>$") or target,
@@ -302,7 +303,7 @@ function M.relative(from, to)
 	)
 end
 
-local function escape_label(title)
+function M.escape_label(title)
 	return (title:gsub("[%[%]\\]", "\\%0"))
 end
 
@@ -332,8 +333,8 @@ function M.retarget(link, from, new_file, old_title, new_title)
 	end
 	local rest = link.target:match("#.*$") or ""
 	local edits = { { first, last, M.relative(from, new_file) .. rest } }
-	if link.label == old_title or link.label == escape_label(old_title) then
-		table.insert(edits, { link.label_bytes[1], link.label_bytes[2], escape_label(new_title) })
+	if link.label == old_title or link.label == M.escape_label(old_title) then
+		table.insert(edits, { link.label_bytes[1], link.label_bytes[2], M.escape_label(new_title) })
 	end
 	return edits
 end
@@ -361,9 +362,10 @@ function M.insert()
 	local window = vim.api.nvim_get_current_win()
 	picker.pick(vim.fs.relpath(bloknot.config.root, from), function(path)
 		vim.api.nvim_set_current_win(window)
+		require("bloknot.render").refresh()
 		local target = "](" .. M.relative(from, notes.full_path(path)) .. ")"
 		if not selection then
-			local title = escape_label(notes.title(path))
+			local title = M.escape_label(notes.title(path))
 			vim.api.nvim_put({ "[" .. title .. target }, "c", true, true)
 			return
 		end

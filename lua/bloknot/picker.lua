@@ -4,14 +4,17 @@ local notes = require("bloknot.notes")
 local M = {}
 
 local function label(note)
+	if note.label then
+		return note.label
+	end
 	local pin = note.pinned and "* " or "  "
 	return pin .. os.date("%Y-%m-%d", note.time) .. "  " .. notes.title(note.path)
 end
 
--- Opens the chosen note, or passes its path to on_pick.
-local function choose(items, prompt, on_pick)
+-- Opens the chosen file, or passes its path to on_pick.
+local function choose(items, prompt, on_pick, previewer)
 	if #items == 0 then
-		vim.notify("bloknot: no notes found", vim.log.levels.WARN)
+		vim.notify("bloknot: no files found", vim.log.levels.WARN)
 		return
 	end
 
@@ -47,7 +50,7 @@ local function choose(items, prompt, on_pick)
 	fzf.fzf_exec(entries, {
 		prompt = prompt .. "> ",
 		cwd = bloknot.config.root,
-		previewer = "builtin",
+		previewer = previewer and previewer(entry_path) or "builtin",
 		actions = on_pick and pick_actions or fzf.defaults.actions.files,
 		fzf_opts = { ["--tiebreak"] = "index", ["--no-multi"] = on_pick and true or nil },
 		-- Without this, fzf-lua reads "[12]" or "10:30:" in a title as a buffer
@@ -70,6 +73,24 @@ function M.pick(current, on_pick)
 		return note.path ~= current
 	end, notes.sorted("edited"))
 	choose(items, "Link to", on_pick)
+end
+
+-- Asks for one of the items, given as { path, label }. Preview is called with a buffer,
+-- its window and a path.
+function M.pick_asset(items, preview, on_pick)
+	choose(items, "Link file", on_pick, function(entry_path)
+		local Previewer = require("fzf-lua.previewer.builtin").base:extend()
+		function Previewer:populate_preview_buf(entry)
+			local buffer = self:get_tmp_buffer()
+			self:set_preview_buf(buffer, true)
+			preview(buffer, self.win.preview_winid, entry_path(entry))
+		end
+		return {
+			_ctor = function()
+				return Previewer
+			end,
+		}
+	end)
 end
 
 -- Shows lines from notes, given as { path, line, col, text }.
